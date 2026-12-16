@@ -146,19 +146,24 @@ def store_memory(content: str):
 
 def _normalize_recall(raw: Any) -> list[str]:
     items = []
-    if isinstance(raw, dict):
+    candidates = []
+
+    if raw is None:
+        return items
+
+    # SDK RecallResponse object has .results
+    if hasattr(raw, "results"):
+        candidates = getattr(raw, "results") or []
+    elif isinstance(raw, dict):
         candidates = (
             raw.get("memories")
             or raw.get("results")
             or raw.get("items")
             or raw.get("data")
-            or raw.get("chunks")
             or []
         )
     elif isinstance(raw, list):
         candidates = raw
-    else:
-        candidates = []
 
     for r in candidates:
         if isinstance(r, str):
@@ -168,14 +173,14 @@ def _normalize_recall(raw: Any) -> list[str]:
                 r.get("content")
                 or r.get("text")
                 or r.get("memory")
-                or r.get("chunk")
                 or json.dumps(r)
             )
             items.append(str(txt))
         else:
-            items.append(str(r))
+            # SDK RecallResult object has .text / .content
+            txt = getattr(r, "text", None) or getattr(r, "content", None) or str(r)
+            items.append(str(txt))
     return items
-
 
 def recall_memories(deal_id: str, query: str, limit: int = 10) -> list[str]:
     global LAST_HINDSIGHT_ERROR
@@ -186,32 +191,37 @@ def recall_memories(deal_id: str, query: str, limit: int = 10) -> list[str]:
         recall_fn = getattr(hindsight, "recall", None)
         if callable(recall_fn):
             try:
-                raw = recall_fn(bank_id=BANK_ID, query=full_query)
+                raw = recall_fn(
+                    bank_id=BANK_ID,
+                    query=full_query,
+                    budget="mid",
+                    max_tokens=4096,
+                )
             except TypeError:
                 try:
-                    raw = recall_fn(bank_id=BANK_ID, query=full_query, top_k=limit)
+                    raw = recall_fn(bank_id=BANK_ID, query=full_query)
                 except Exception as e:
                     LAST_HINDSIGHT_ERROR = str(e)
             except Exception as e:
                 LAST_HINDSIGHT_ERROR = str(e)
 
         if raw is None:
-            for method_name in ("search", "query", "retrieve", "get_memories"):
+            # Safe fallback: list_memories does NOT take `query`
+            for method_name in ("list_memories", "get_memories"):
                 fn = getattr(hindsight, method_name, None)
                 if callable(fn):
                     try:
-                        raw = fn(bank_id=BANK_ID, query=full_query, top_k=limit)
+                        raw = fn(bank_id=BANK_ID)
                         break
                     except Exception as e:
                         LAST_HINDSIGHT_ERROR = str(e)
 
     items = _normalize_recall(raw)
 
-    # Merge local fallback only if Hindsight returned nothing
+    # Keep local fallback only if Hindsight returned nothing
     if not items and LOCAL_MEMORIES:
         items = list(LOCAL_MEMORIES)
 
-    # Prefer memories belonging to this deal
     filtered = [x for x in items if deal_id.lower() in x.lower()]
     result = filtered or items
     return result[:limit]

@@ -27,7 +27,7 @@ app.add_middleware(
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 HINDSIGHT_API_KEY = os.getenv("HINDSIGHT_API_KEY", "").strip()
 HINDSIGHT_BASE_URL = os.getenv(
-    "HINDSIGHT_BASE_URL", "https://api.hindsight.vectorize.io"
+    "HINDSIGHT_BASE_URL", "https://api.hindsight.ai"
 ).strip().rstrip("/")
 BANK_ID = os.getenv("HINDSIGHT_BANK_ID", "deal-memory-copilot").strip()
 

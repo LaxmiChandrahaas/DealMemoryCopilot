@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+groq
+hindsight-client
+python-dotenv
+pydantic
+requests

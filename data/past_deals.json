@@ -1,0 +1,23 @@
+[
+  {
+    "deal_id": "meridian_retail",
+    "segment": "mid-market retail",
+    "objection_type": "integration_risk",
+    "tactic": "SOC2 summary + customer reference call",
+    "outcome": "won"
+  },
+  {
+    "deal_id": "atlas_freight",
+    "segment": "mid-market logistics",
+    "objection_type": "integration_risk",
+    "tactic": "SOC2 summary + customer reference call",
+    "outcome": "advanced"
+  },
+  {
+    "deal_id": "harbor_supply",
+    "segment": "mid-market logistics",
+    "objection_type": "integration_risk",
+    "tactic": "Generic pricing discount",
+    "outcome": "stalled"
+  }
+]

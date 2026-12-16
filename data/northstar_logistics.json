@@ -1,0 +1,29 @@
+{
+  "deal_id": "northstar_logistics",
+  "account": "Northstar Logistics",
+  "segment": "mid-market logistics",
+  "deal_stage": "Evaluation",
+  "deal_value": 85000,
+  "calls": [
+    {
+      "call_id": "call_1",
+      "date": "2026-02-10",
+      "raw_notes": "Intro call with Priya Raman, VP Operations at Northstar Logistics. They currently use manual dispatch and legacy ERP. Priya wants better visibility. No budget finalized yet. She said integration with existing ERP could be a concern. Next step: send overview deck."
+    },
+    {
+      "call_id": "call_2",
+      "date": "2026-02-18",
+      "raw_notes": "Call with Priya Raman (VP Ops) and Marcus Chen (IT Security). Priya mentioned LogiSense as a cheaper alternative they are evaluating. Marcus asked for our security questionnaire and SOC2 details. Priya again raised ERP integration risk. Next step: send security questionnaire."
+    },
+    {
+      "call_id": "call_3",
+      "date": "2026-02-25",
+      "raw_notes": "Pricing discussion with Priya. She said $85k annual feels high compared to alternatives. I promised to send a SOC2 summary and arrange a reference call with a similar customer, but forgot to send it after the call."
+    },
+    {
+      "call_id": "call_4",
+      "date": "2026-03-04",
+      "raw_notes": "Follow-up with Priya. ERP integration risk came up again. She asked why we have not sent the security docs yet. LogiSense still in consideration. Need to send SOC2 summary and reference call before next meeting."
+    }
+  ]
+}

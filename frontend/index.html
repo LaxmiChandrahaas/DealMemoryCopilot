@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deal Memory Copilot — Hindsight</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121933;
+      --panel2: #182142;
+      --border: #26325e;
+      --text: #e8ecff;
+      --muted: #9aa6d1;
+      --accent: #5b8cff;
+      --accent2: #22d3ee;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top left, #172554, var(--bg) 45%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: rgba(11, 16, 32, 0.85);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand h1 { margin: 0; font-size: 20px; letter-spacing: 0.2px; }
+    .brand p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .deal-pill {
+      display: flex; align-items: center; gap: 12px;
+      background: var(--panel); border: 1px solid var(--border);
+      padding: 8px 14px; border-radius: 999px; font-size: 13px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    main {
+      max-width: 1400px; margin: 0 auto; padding: 24px;
+      display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px;
+    }
+    @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    .card h2 {
+      margin: 0 0 12px; font-size: 16px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .badge {
+      font-size: 11px; padding: 3px 8px; border-radius: 999px;
+      border: 1px solid var(--border); color: var(--muted);
+    }
+    .badge.on { color: var(--green); border-color: rgba(52,211,153,0.4); background: rgba(52,211,153,0.1); }
+    .badge.off { color: var(--amber); border-color: rgba(251,191,36,0.4); background: rgba(251,191,36,0.1); }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    button {
+      cursor: pointer; border: 1px solid var(--border);
+      background: var(--panel2); color: var(--text);
+      padding: 10px 14px; border-radius: 10px; font-weight: 600; font-size: 13px;
+      transition: 0.15s;
+    }
+    button:hover { border-color: var(--accent); transform: translateY(-1px); }
+    button.primary { background: linear-gradient(135deg, var(--accent), #3b5bdb); border: none; }
+    button.green { background: linear-gradient(135deg, #059669, #10b981); border: none; }
+    button.active { outline: 2px solid var(--accent2); }
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--panel2); border: 1px solid var(--border);
+      padding: 10px 14px; border-radius: 12px; margin-bottom: 14px;
+    }
+    .switch { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+    .output {
+      background: #0a0f1f; border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px; min-height: 280px;
+      white-space: pre-wrap; line-height: 1.55; font-size: 13.5px;
+      overflow-y: auto; max-height: 520px;
+    }
+    .output h1, .output h2, .output h3 { font-size: 15px; margin: 12px 0 6px; color: #fff; }
+    .output table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+    .output th, .output td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+    .output th { background: var(--panel2); }
+    .output code { background: #182142; padding: 1px 5px; border-radius: 4px; }
+    .citations {
+      margin-top: 12px; display: flex; flex-direction: column; gap: 6px;
+      max-height: 190px; overflow-y: auto;
+    }
+    .cite-item {
+      font-size: 12px; color: #cbd5ff; background: rgba(91,140,255,0.08);
+      border-left: 3px solid var(--accent); padding: 6px 10px; border-radius: 6px;
+    }
+    .chat-input-row { display: flex; gap: 8px; margin-top: 12px; }
+    input[type="text"] {
+      flex: 1; background: #0a0f1f; border: 1px solid var(--border);
+      color: var(--text); padding: 10px 12px; border-radius: 10px; font-size: 13px;
+    }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .preset-row button { font-size: 11.5px; padding: 6px 9px; font-weight: 500; }
+    .timeline-list {
+      display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto;
+    }
+    .timeline-item {
+      font-size: 12px; background: var(--panel2); border: 1px solid var(--border);
+      padding: 8px 10px; border-radius: 8px; color: #dbe4ff;
+    }
+    .status-bar {
+      font-size: 12px; color: var(--muted); margin-top: 8px;
+    }
+    .success { color: var(--green); }
+    .warn { color: var(--amber); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>🧠 Deal Memory Copilot</h1>
+      <p>Hindsight-powered pre-call briefs, recall & tactic learning</p>
+    </div>
+    <div class="deal-pill">
+      <span class="dot"></span>
+      <strong>Northstar Logistics</strong>
+      <span>• $85k ARR • Evaluation</span>
+      <span id="hindsightStatus" class="badge">Hindsight: checking…</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- LEFT COLUMN: PRE-CALL BRIEF & LEARNING -->
+    <section class="card">
+      <h2>
+        <span>1. Pre-Call Brief</span>
+        <span id="memoryBadge" class="badge on">With Hindsight Memory</span>
+      </h2>
+
+      <div class="toggle-row">
+        <div class="switch">
+          <strong>Memory Mode:</strong>
+          <button id="btnMemoryOn" class="active" onclick="setMemory(true)">With Hindsight Memory</button>
+          <button id="btnMemoryOff" onclick="setMemory(false)">Without Memory (Generic)</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="primary" onclick="generateBrief()">Generate 60-Sec Pre-Call Brief</button>
+        <button onclick="simulateCall5()">Simulate Call 5 + Learn</button>
+        <button class="green" onclick="recordOutcome()">Mark Tactic: Advanced</button>
+      </div>
+
+      <div id="briefOutput" class="output">Click “Generate 60-Sec Pre-Call Brief” to start. Toggle memory mode to compare generic vs deal-specific output.</div>
+      <div class="status-bar" id="briefStatus"></div>
+
+      <h2 style="margin-top: 18px;">
+        <span>Hindsight Memories Used</span>
+        <span class="badge" id="memoryCount">0 recalled</span>
+      </h2>
+      <div id="briefCitations" class="citations"></div>
+
+      <h2 style="margin-top: 18px;">
+        <span>Deal Memory Timeline (Hindsight)</span>
+        <span class="badge" id="timelineCount">0 memories</span>
+      </h2>
+      <div id="timelineList" class="timeline-list"></div>
+    </section>
+
+    <!-- RIGHT COLUMN: CHAT RECALL -->
+    <section class="card">
+      <h2>
+        <span>2. Ask the Deal Copilot</span>
+        <span id="chatModeBadge" class="badge on">Memory ON</span>
+      </h2>
+
+      <div class="output" id="chatOutput">Ask a question like: “What did Priya say about integration risk and what did we promise?”</div>
+
+      <div class="preset-row">
+        <button onclick="askPreset('What did Priya say about integration risk and what did we promise?')">Priya + integration risk</button>
+        <button onclick="askPreset('What competitor is mentioned and how should we position against them?')">Competitor LogiSense</button>
+        <button onclick="askPreset('What tactic worked in similar past deals for integration risk?')">Winning tactic</button>
+        <button onclick="askPreset('What follow-ups did we miss?')">Missed follow-ups</button>
+      </div>
+
+      <div class="chat-input-row">
+        <input id="chatInput" type="text" placeholder="Ask about stakeholders, objections, promises, competitors..." onkeydown="if(event.key==='Enter') sendChat()" />
+        <button class="primary" onclick="sendChat()">Ask</button>
+      </div>
+
+      <h2 style="margin-top: 18px;">
+        <span>Memory Citations (Hindsight Recall)</span>
+        <span class="badge" id="chatCiteCount">0</span>
+      </h2>
+      <div id="chatCitations" class="citations"></div>
+    </section>
+  </main>
+
+  <script>
+    const API = window.location.origin;
+    const DEAL_ID = "northstar_logistics";
+    let useMemory = true;
+
+    function mdToHtml(md) {
+      if (!md) return "";
+      let html = md
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/^### (.*)$/gm, "<h3>$1</h3>")
+        .replace(/^## (.*)$/gm, "<h2>$1</h2>")
+        .replace(/^# (.*)$/gm, "<h1>$1</h1>")
+        .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*(.*?)\*/g, "<em>$1</em>")
+        .replace(/`(.*?)`/g, "<code>$1</code>")
+        .replace(/\n/g, "<br>");
+      return html;
+    }
+
+    function renderCitations(containerId, list) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = "";
+      if (!list || !list.length) {
+        el.innerHTML = `<div class="status-bar">No memories cited (generic mode or none recalled).</div>`;
+        return;
+      }
+      list.forEach(item => {
+        const div = document.createElement("div");
+        div.className = "cite-item";
+        div.textContent = item;
+        el.appendChild(div);
+      });
+    }
+
+    function setMemory(val) {
+      useMemory = val;
+      document.getElementById("btnMemoryOn").classList.toggle("active", val);
+      document.getElementById("btnMemoryOff").classList.toggle("active", !val);
+      const badge = document.getElementById("memoryBadge");
+      badge.textContent = val ? "With Hindsight Memory" : "Without Memory (Generic)";
+      badge.className = "badge " + (val ? "on" : "off");
+      document.getElementById("chatModeBadge").textContent = val ? "Memory ON" : "Memory OFF (Generic)";
+      document.getElementById("chatModeBadge").className = "badge " + (val ? "on" : "off");
+    }
+
+    async function generateBrief() {
+      const out = document.getElementById("briefOutput");
+      const status = document.getElementById("briefStatus");
+      out.textContent = "Generating brief...";
+      status.textContent = "";
+      try {
+        const res = await fetch(`${API}/brief/${DEAL_ID}?use_memory=${useMemory}`);
+        const data = await res.json();
+        out.innerHTML = mdToHtml(data.brief || JSON.stringify(data));
+        const mems = data.memories_used || [];
+        document.getElementById("memoryCount").textContent = `${mems.length} recalled`;
+        renderCitations("briefCitations", mems);
+        status.innerHTML = `<span class="success">Brief generated (use_memory=${data.use_memory}).</span>`;
+      } catch (e) {
+        out.textContent = "Error: " + e.message;
+      }
+    }
+
+    async function sendChat(customQ) {
+      const q = customQ || document.getElementById("chatInput").value.trim();
+      if (!q) return;
+      document.getElementById("chatInput").value = "";
+      const out = document.getElementById("chatOutput");
+      out.textContent = "Thinking with Hindsight memory...";
+      try {
+        const res = await fetch(`${API}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deal_id: DEAL_ID, question: q, use_memory: useMemory })
+        });
+        const data = await res.json();
+        out.innerHTML = `<strong>Q:</strong> ${q}<br><br>` + mdToHtml(data.answer || JSON.stringify(data));
+        const cites = data.citations || [];
+        document.getElementById("chatCiteCount").textContent = cites.length;
+        renderCitations("chatCitations", cites);
+      } catch (e) {
+        out.textContent = "Error: " + e.message;
+      }
+    }
+
+    function askPreset(q) {
+      document.getElementById("chatInput").value = q;
+      sendChat(q);
+    }
+
+    async function recordOutcome() {
+      const out = document.getElementById("briefOutput");
+      try {
+        const res = await fetch(`${API}/outcome`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            deal_id: DEAL_ID,
+            segment: "mid-market logistics",
+            objection_type: "integration_risk",
+            tactic: "SOC2 summary + customer reference call",
+            outcome: "advanced"
+          })
+        });
+        const data = await res.json();
+        out.innerHTML = `<span class="success">✅ Outcome learned and stored in Hindsight:</span><br><br>${data.memory}<br><br>Next brief will use this updated outcome to strengthen the recommendation.`;
+        loadTimeline();
+      } catch (e) {
+        out.textContent = "Error: " + e.message;
+      }
+    }
+
+    async function simulateCall5() {
+      const out = document.getElementById("briefOutput");
+      out.textContent = "Ingesting Call 5 notes into Hindsight...";
+      try {
+        const res = await fetch(`${API}/ingest`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            deal_id: DEAL_ID,
+            call_id: "call_5",
+            date: "2026-03-12",
+            raw_notes: "Call 5 with Priya Raman and Marcus Chen. We sent the SOC2 summary and arranged a reference call with Meridian Retail. Priya said ERP integration risk is significantly reduced and LogiSense is no longer the frontrunner. Next step: send proposal by Friday."
+          })
+        });
+        const data = await res.json();
+        out.innerHTML = `<span class="success">✅ Call 5 ingested (${data.stored_count} memories stored in Hindsight).</span><br><br>Click <strong>Generate 60-Sec Pre-Call Brief</strong> again to see the updated deal memory, or ask a chat question.`;
+        loadTimeline();
+      } catch (e) {
+        out.textContent = "Error: " + e.message;
+      }
+    }
+
+    async function loadTimeline() {
+      try {
+        const res = await fetch(`${API}/timeline/${DEAL_ID}`);
+        const data = await res.json();
+        const list = data.memories || [];
+        document.getElementById("timelineCount").textContent = `${list.length} memories`;
+        const el = document.getElementById("timelineList");
+        el.innerHTML = "";
+        list.forEach(m => {
+          const div = document.createElement("div");
+          div.className = "timeline-item";
+          div.textContent = m;
+          el.appendChild(div);
+        });
+      } catch (e) {}
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch(`${API}/health`);
+        const data = await res.json();
+        const el = document.getElementById("hindsightStatus");
+        if (data.hindsight_client_loaded && data.groq_configured) {
+          el.textContent = "Hindsight + Groq Connected";
+          el.className = "badge on";
+        } else {
+          el.textContent = "Check backend / .env";
+          el.className = "badge off";
+        }
+      } catch {
+        document.getElementById("hindsightStatus").textContent = "Backend offline";
+      }
+    }
+
+    checkHealth();
+    loadTimeline();
+  </script>
+</body>
+</html>

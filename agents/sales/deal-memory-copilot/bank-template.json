@@ -1,0 +1,18 @@
+{
+  "name": "deal-memory-copilot",
+  "description": "Hindsight memory bank for B2B sales deal history, objections, competitors, commitments, and tactic outcomes.",
+  "retention": {
+    "remember": [
+      "deal_id",
+      "call_id",
+      "date",
+      "participants",
+      "objections",
+      "competitors",
+      "commitments",
+      "next_steps",
+      "tactic_tried",
+      "tactic_outcome"
+    ]
+  }
+}

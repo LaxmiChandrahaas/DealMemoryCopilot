@@ -4,11 +4,10 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-import requests
-from fastapi.responses import FileResponse
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from groq import Groq
 from pydantic import BaseModel
 
@@ -25,15 +24,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-HINDSIGHT_API_KEY = os.getenv("HINDSIGHT_API_KEY", "")
-HINDSIGHT_BASE_URL = os.getenv("HINDSIGHT_BASE_URL", "https://api.hindsight.vectorize.io").rstrip("/")
-BANK_ID = os.getenv("HINDSIGHT_BANK_ID", "deal-memory-copilot")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+HINDSIGHT_API_KEY = os.getenv("HINDSIGHT_API_KEY", "").strip()
+HINDSIGHT_BASE_URL = os.getenv(
+    "HINDSIGHT_BASE_URL", "https://api.hindsight.vectorize.io"
+).strip().rstrip("/")
+BANK_ID = os.getenv("HINDSIGHT_BANK_ID", "deal-memory-copilot").strip()
 
 MODEL = "openai/gpt-oss-120b"
 FALLBACK_MODEL = "qwen/qwen3-32b"
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DATA_DIR = ROOT_DIR / "data"
+FRONTEND_INDEX = ROOT_DIR / "frontend" / "index.html"
 
 groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
@@ -42,16 +44,19 @@ hindsight = None
 hindsight_init_error = None
 try:
     import hindsight_client as hc
+
     ClientClass = getattr(hc, "Hindsight", None) or getattr(hc, "HindsightClient", None)
     if ClientClass:
         try:
-            hindsight = ClientClass(api_key=HINDSIGHT_API_KEY, base_url=HINDSIGHT_BASE_URL)
+            hindsight = ClientClass(
+                api_key=HINDSIGHT_API_KEY,
+                base_url=HINDSIGHT_BASE_URL,
+            )
         except TypeError:
             hindsight = ClientClass(api_key=HINDSIGHT_API_KEY)
 except Exception as e:
     hindsight_init_error = str(e)
 
-# In-memory fallback so demo never hard-crashes if SDK method differs
 LOCAL_MEMORIES: list[str] = []
 LAST_HINDSIGHT_ERROR: Optional[str] = None
 
@@ -78,7 +83,13 @@ def groq_json(prompt: str) -> dict:
                 response_format={"type": "json_object"},
             )
             text = resp.choices[0].message.content or ""
-            return json.loads(text)
+            try:
+                return json.loads(text)
+            except Exception:
+                match = re.search(r"\{.*\}", text, re.DOTALL)
+                if match:
+                    return json.loads(match.group(0))
+                raise
         except Exception as e:
             last_err = e
     raise HTTPException(status_code=500, detail=f"Groq JSON extraction failed: {last_err}")
@@ -104,28 +115,27 @@ def groq_text(prompt: str, temperature: float = 0.2) -> str:
 
 # ---------- Hindsight helpers ----------
 
-def _call_hindsight_retain(content: str):
+def _call_hindsight_retain(content: str) -> bool:
     global LAST_HINDSIGHT_ERROR
     if hindsight is None:
         LAST_HINDSIGHT_ERROR = hindsight_init_error or "Hindsight client not initialized"
         return False
 
-    # Try common SDK signatures
-    try:
-        hindsight.retain(bank_id=BANK_ID, content=content)
-        return True
-    except TypeError:
-        pass
-    except Exception as e:
-        LAST_HINDSIGHT_ERROR = str(e)
+    retain_fn = getattr(hindsight, "retain", None)
+    if callable(retain_fn):
+        try:
+            retain_fn(bank_id=BANK_ID, content=content)
+            return True
+        except TypeError:
+            try:
+                retain_fn(content=content, bank_id=BANK_ID)
+                return True
+            except Exception as e:
+                LAST_HINDSIGHT_ERROR = str(e)
+        except Exception as e:
+            LAST_HINDSIGHT_ERROR = str(e)
 
-    try:
-        hindsight.retain(content=content, bank_id=BANK_ID)
-        return True
-    except Exception as e:
-        LAST_HINDSIGHT_ERROR = str(e)
-
-    for method_name in ("add", "remember", "store", "create_memory"):
+    for method_name in ("aretain", "add", "remember", "store", "create_memory"):
         fn = getattr(hindsight, method_name, None)
         if callable(fn):
             try:
@@ -139,18 +149,16 @@ def _call_hindsight_retain(content: str):
 
 def store_memory(content: str):
     ok = _call_hindsight_retain(content)
-    # Keep local copy as safety fallback for demo
     LOCAL_MEMORIES.append(content)
     return ok
 
 
 def _normalize_recall(raw: Any) -> list[str]:
     items = []
-    candidates = []
-
     if raw is None:
         return items
 
+    candidates = []
     # SDK RecallResponse object has .results
     if hasattr(raw, "results"):
         candidates = getattr(raw, "results") or []
@@ -160,6 +168,7 @@ def _normalize_recall(raw: Any) -> list[str]:
             or raw.get("results")
             or raw.get("items")
             or raw.get("data")
+            or raw.get("chunks")
             or []
         )
     elif isinstance(raw, list):
@@ -173,14 +182,22 @@ def _normalize_recall(raw: Any) -> list[str]:
                 r.get("content")
                 or r.get("text")
                 or r.get("memory")
+                or r.get("chunk")
                 or json.dumps(r)
             )
             items.append(str(txt))
         else:
-            # SDK RecallResult object has .text / .content
-            txt = getattr(r, "text", None) or getattr(r, "content", None) or str(r)
+            # SDK result object has .text / .content
+            txt = (
+                getattr(r, "text", None)
+                or getattr(r, "content", None)
+                or getattr(r, "memory", None)
+                or str(r)
+            )
             items.append(str(txt))
+
     return items
+
 
 def recall_memories(deal_id: str, query: str, limit: int = 10) -> list[str]:
     global LAST_HINDSIGHT_ERROR
@@ -191,34 +208,28 @@ def recall_memories(deal_id: str, query: str, limit: int = 10) -> list[str]:
         recall_fn = getattr(hindsight, "recall", None)
         if callable(recall_fn):
             try:
-                raw = recall_fn(
-                    bank_id=BANK_ID,
-                    query=full_query,
-                    budget="mid",
-                    max_tokens=4096,
-                )
+                raw = recall_fn(bank_id=BANK_ID, query=full_query)
+                LAST_HINDSIGHT_ERROR = None
             except TypeError:
                 try:
-                    raw = recall_fn(bank_id=BANK_ID, query=full_query)
+                    raw = recall_fn(bank_id=BANK_ID, query=full_query, max_tokens=4096)
+                    LAST_HINDSIGHT_ERROR = None
                 except Exception as e:
                     LAST_HINDSIGHT_ERROR = str(e)
             except Exception as e:
                 LAST_HINDSIGHT_ERROR = str(e)
 
+        # Safe fallback: list_memories does NOT accept `query`
         if raw is None:
-            # Safe fallback: list_memories does NOT take `query`
-            for method_name in ("list_memories", "get_memories"):
-                fn = getattr(hindsight, method_name, None)
-                if callable(fn):
-                    try:
-                        raw = fn(bank_id=BANK_ID)
-                        break
-                    except Exception as e:
-                        LAST_HINDSIGHT_ERROR = str(e)
+            fn = getattr(hindsight, "list_memories", None)
+            if callable(fn):
+                try:
+                    raw = fn(bank_id=BANK_ID)
+                except Exception as e:
+                    LAST_HINDSIGHT_ERROR = f"{LAST_HINDSIGHT_ERROR} | list_memories: {e}"
 
     items = _normalize_recall(raw)
 
-    # Keep local fallback only if Hindsight returned nothing
     if not items and LOCAL_MEMORIES:
         items = list(LOCAL_MEMORIES)
 
@@ -260,7 +271,93 @@ class OutcomeRequest(BaseModel):
     outcome: str
 
 
+# ---------- Core Logic ----------
+
+def ingest_call_logic(deal_id: str, call_id: str, date: str, raw_notes: str) -> dict:
+    prompt = f"""
+Extract structured information from these B2B sales call notes for deal_id={deal_id}, call_id={call_id}, date={date}.
+
+Return JSON with exactly these keys:
+{{
+  "deal_id": "{deal_id}",
+  "call_id": "{call_id}",
+  "date": "{date}",
+  "participants": [{{"name": "...", "role": "..."}}],
+  "objections": [{{"type": "...", "detail": "...", "raised_by": "..."}}],
+  "competitors": [{{"name": "...", "context": "..."}}],
+  "commitments": [{{"promise": "...", "status": "open|missed|done", "owner": "Rep"}}],
+  "next_steps": ["..."],
+  "tactic_tried": null,
+  "tactic_outcome": null
+}}
+
+Raw notes:
+{raw_notes}
+"""
+    extracted = groq_json(prompt)
+    stored = 0
+
+    for p in extracted.get("participants", []) or []:
+        store_memory(
+            f"[deal:{deal_id}] [call:{call_id}] [date:{date}] "
+            f"Participant {p.get('name')} ({p.get('role')}) attended."
+        )
+        stored += 1
+
+    for o in extracted.get("objections", []) or []:
+        store_memory(
+            f"[deal:{deal_id}] [call:{call_id}] [date:{date}] "
+            f"Objection type={o.get('type')}: {o.get('detail')} raised by {o.get('raised_by')}."
+        )
+        stored += 1
+
+    for c in extracted.get("competitors", []) or []:
+        store_memory(
+            f"[deal:{deal_id}] [call:{call_id}] [date:{date}] "
+            f"Competitor mentioned: {c.get('name')} — {c.get('context')}."
+        )
+        stored += 1
+
+    for m in extracted.get("commitments", []) or []:
+        store_memory(
+            f"[deal:{deal_id}] [call:{call_id}] [date:{date}] "
+            f"Commitment: {m.get('promise')} | status={m.get('status')} | owner={m.get('owner')}."
+        )
+        stored += 1
+
+    for n in extracted.get("next_steps", []) or []:
+        store_memory(
+            f"[deal:{deal_id}] [call:{call_id}] [date:{date}] "
+            f"Next step: {n}."
+        )
+        stored += 1
+
+    return {"status": "stored", "stored_count": stored, "extracted": extracted}
+
+
+def record_outcome_logic(
+    deal_id: str,
+    segment: str,
+    objection_type: str,
+    tactic: str,
+    outcome: str,
+) -> dict:
+    memory_text = (
+        f"[deal:{deal_id}] [segment:{segment}] [objection:{objection_type}] "
+        f"Tactic '{tactic}' tried with outcome '{outcome}'."
+    )
+    store_memory(memory_text)
+    return {"status": "recorded", "memory": memory_text}
+
+
 # ---------- Endpoints ----------
+
+@app.get("/")
+def serve_frontend():
+    if FRONTEND_INDEX.exists():
+        return FileResponse(FRONTEND_INDEX)
+    return {"message": "Frontend not found"}
+
 
 @app.get("/health")
 def health():
@@ -271,12 +368,6 @@ def health():
         "hindsight_error": LAST_HINDSIGHT_ERROR or hindsight_init_error,
         "groq_configured": bool(GROQ_API_KEY),
     }
-@app.get("/")
-def serve_frontend():
-    index_path = ROOT_DIR / "frontend" / "index.html"
-    if index_path.exists():
-        return FileResponse(index_path)
-    return {"message": "Frontend not found"}
 
 
 @app.get("/debug-hindsight")
@@ -303,66 +394,7 @@ def get_deals():
 
 @app.post("/ingest")
 def ingest(req: IngestRequest):
-    prompt = f"""
-Extract structured information from these B2B sales call notes for deal_id={req.deal_id}, call_id={req.call_id}, date={req.date}.
-
-Return JSON with exactly these keys:
-{{
-  "deal_id": "{req.deal_id}",
-  "call_id": "{req.call_id}",
-  "date": "{req.date}",
-  "participants": [{{"name": "...", "role": "..."}}],
-  "objections": [{{"type": "...", "detail": "...", "raised_by": "..."}}],
-  "competitors": [{{"name": "...", "context": "..."}}],
-  "commitments": [{{"promise": "...", "status": "open|missed|done", "owner": "Rep"}}],
-  "next_steps": ["..."],
-  "tactic_tried": null,
-  "tactic_outcome": null
-}}
-
-Raw notes:
-{req.raw_notes}
-"""
-    extracted = groq_json(prompt)
-
-    stored = 0
-
-    for p in extracted.get("participants", []) or []:
-        store_memory(
-            f"[deal:{req.deal_id}] [call:{req.call_id}] [date:{req.date}] "
-            f"Participant {p.get('name')} ({p.get('role')}) attended."
-        )
-        stored += 1
-
-    for o in extracted.get("objections", []) or []:
-        store_memory(
-            f"[deal:{req.deal_id}] [call:{req.call_id}] [date:{req.date}] "
-            f"Objection type={o.get('type')}: {o.get('detail')} raised by {o.get('raised_by')}."
-        )
-        stored += 1
-
-    for c in extracted.get("competitors", []) or []:
-        store_memory(
-            f"[deal:{req.deal_id}] [call:{req.call_id}] [date:{req.date}] "
-            f"Competitor mentioned: {c.get('name')} — {c.get('context')}."
-        )
-        stored += 1
-
-    for m in extracted.get("commitments", []) or []:
-        store_memory(
-            f"[deal:{req.deal_id}] [call:{req.call_id}] [date:{req.date}] "
-            f"Commitment: {m.get('promise')} | status={m.get('status')} | owner={m.get('owner')}."
-        )
-        stored += 1
-
-    for n in extracted.get("next_steps", []) or []:
-        store_memory(
-            f"[deal:{req.deal_id}] [call:{req.call_id}] [date:{req.date}] "
-            f"Next step: {n}."
-        )
-        stored += 1
-
-    return {"status": "stored", "stored_count": stored, "extracted": extracted}
+    return ingest_call_logic(req.deal_id, req.call_id, req.date, req.raw_notes)
 
 
 @app.get("/brief/{deal_id}")
@@ -447,15 +479,59 @@ Question: {req.question}
 
 @app.post("/outcome")
 def record_outcome(req: OutcomeRequest):
-    memory_text = (
-        f"[deal:{req.deal_id}] [segment:{req.segment}] [objection:{req.objection_type}] "
-        f"Tactic '{req.tactic}' tried with outcome '{req.outcome}'."
+    return record_outcome_logic(
+        req.deal_id, req.segment, req.objection_type, req.tactic, req.outcome
     )
-    store_memory(memory_text)
-    return {"status": "recorded", "memory": memory_text}
 
 
 @app.get("/timeline/{deal_id}")
 def timeline(deal_id: str):
-    memories = recall_memories(deal_id, "call history participants objections commitments", limit=50)
+    memories = recall_memories(
+        deal_id,
+        "call history participants objections commitments",
+        limit=50,
+    )
     return {"deal_id": deal_id, "count": len(memories), "memories": memories}
+
+
+@app.get("/seed-demo")
+def seed_demo():
+    """Seed Northstar Logistics calls + past tactic outcomes into Hindsight."""
+    deal_path = DATA_DIR / "northstar_logistics.json"
+    past_path = DATA_DIR / "past_deals.json"
+
+    if not deal_path.exists():
+        raise HTTPException(status_code=404, detail="northstar_logistics.json missing")
+
+    deal = json.loads(deal_path.read_text(encoding="utf-8"))
+    results = []
+
+    for call in deal.get("calls", []):
+        res = ingest_call_logic(
+            deal_id=deal["deal_id"],
+            call_id=call["call_id"],
+            date=call["date"],
+            raw_notes=call["raw_notes"],
+        )
+        results.append({"call_id": call["call_id"], "stored": res["stored_count"]})
+
+    past_results = []
+    if past_path.exists():
+        past = json.loads(past_path.read_text(encoding="utf-8"))
+        for p in past:
+            record_outcome_logic(
+                deal_id=p["deal_id"],
+                segment=p["segment"],
+                objection_type=p["objection_type"],
+                tactic=p["tactic"],
+                outcome=p["outcome"],
+            )
+            past_results.append(p["deal_id"])
+
+    return {
+        "status": "seeded",
+        "bank_id": BANK_ID,
+        "calls": results,
+        "past_deals": past_results,
+        "local_memories_count": len(LOCAL_MEMORIES),
+    }
